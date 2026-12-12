@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.firebase/
+firebase-debug.log
+firestore-debug.log
+functions/node_modules/
+functions/.secret.local
+.DS_Store

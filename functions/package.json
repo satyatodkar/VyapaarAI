@@ -1,0 +1,17 @@
+{
+  "name": "vyapaarai-functions",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "lint": "echo \"Add linting when the backend grows.\""
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

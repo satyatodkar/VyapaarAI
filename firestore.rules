@@ -1,0 +1,94 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function validText(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    // Subcollections only. The parent id is part of the path, so a get() is valid here.
+    function ownsBusiness(businessId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId
+          == request.auth.uid;
+    }
+
+    // The document after the write. Missing optional keys are allowed; extra keys are not.
+    function validBusiness() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(["name", "category", "stage", "budget", "currency", "location", "goals", "ownerId", "createdAt", "updatedAt"])
+        && validText(data.name, 1, 100)
+        && validText(data.category, 1, 80)
+        && data.stage in ["idea", "starting", "operating"]
+        && data.budget is number
+        && data.budget >= 0
+        && data.budget <= 1000000000
+        && data.currency == "INR"
+        && data.ownerId == request.auth.uid
+        && data.location is map
+        && data.location.keys().hasOnly(["city", "state"])
+        && validText(data.location.city, 0, 80)
+        && validText(data.location.state, 0, 80)
+        && (!("goals" in data) || validText(data.goals, 1, 500))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(["name", "email", "language", "createdAt"])
+        && validText(request.resource.data.name, 1, 80)
+        && validText(request.resource.data.email, 3, 200)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.language in ["en", "hi", "mr"]
+        && request.resource.data.createdAt == request.time;
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["language"])
+        && request.resource.data.language in ["en", "hi", "mr"];
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
+    match /businesses/{businessId} {
+      // resource.data (not get()) so owner list queries such as
+      // where("ownerId", "==", uid) are allowed. get() has no document id on a list.
+      allow read: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if signedIn()
+        && validBusiness()
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && validBusiness()
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      // Clients cannot delete. deleteBusiness() removes subcollections with the parent.
+      allow delete: if false;
+
+      match /{subcollection}/{documentId} {
+        allow read, write: if ownsBusiness(businessId);
+      }
+    }
+
+    // Written only by Cloud Functions (Admin SDK bypasses these rules).
+    match /usage/{userId} {
+      allow read, write: if false;
+    }
+
+    // Scheme and mentor records are populated by trusted administrators only.
+    match /schemes/{schemeId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /mentors/{mentorId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+  }
+}
